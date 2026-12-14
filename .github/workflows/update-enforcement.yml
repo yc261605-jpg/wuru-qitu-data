@@ -1,0 +1,78 @@
+name: Monthly Enforcement Data Import
+
+on:
+  schedule:
+    # 每月 1 日 01:00 UTC（台灣時間 09:00）自動執行，產出 PR 供人工審核，不自動合併
+    - cron: "0 1 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh-enforcement:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch and normalize 12-county datasets
+        run: |
+          python scripts/import-enforcement.py \
+            --fetch \
+            --existing enforcement/v1 \
+            --output enforcement/v1 \
+            --report /tmp/enforcement-pr-report.md
+          tee -a "$GITHUB_STEP_SUMMARY" < /tmp/enforcement-pr-report.md
+
+      - name: Verify minimum safety threshold and SHA-256
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+
+          base = Path("enforcement/v1")
+          manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+          points_bytes = (base / "points.tsv").read_bytes()
+          sources_bytes = (base / "sources.tsv").read_bytes()
+          assert manifest["pointCount"] >= 450, f"Point count too low: {manifest['pointCount']}"
+          assert hashlib.sha256(points_bytes).hexdigest() == manifest["pointsSha256"], "points.tsv SHA-256 mismatch"
+          assert hashlib.sha256(sources_bytes).hexdigest() == manifest["sourcesSha256"], "sources.tsv SHA-256 mismatch"
+          print("Verified manifest:", manifest)
+          PY
+
+      - name: Open Pull Request if data changed (never auto-merge)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet -- enforcement/v1/points.tsv; then
+            echo "points.tsv content unchanged; skipping Pull Request."
+            exit 0
+          fi
+
+          SNAP_DATE="$(date -u +%Y-%m-%d)"
+          BRANCH="auto/enforcement-${SNAP_DATE}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+          git add enforcement/v1/manifest.json enforcement/v1/points.tsv enforcement/v1/sources.tsv
+          git commit -m "chore(data): update enforcement points (${SNAP_DATE})"
+          git push --force origin "${BRANCH}"
+
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "${EXISTING_PR}" ]; then
+            gh pr edit "${EXISTING_PR}" --body-file /tmp/enforcement-pr-report.md
+          else
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(data): 科技執法資料定期更新 (${SNAP_DATE})" \
+              --body-file /tmp/enforcement-pr-report.md
+          fi

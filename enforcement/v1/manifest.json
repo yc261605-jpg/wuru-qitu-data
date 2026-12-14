@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "snapshotDate": "2026-12-14",
+  "pointCount": 655,
+  "cityCount": 12,
+  "sourceCount": 13,
+  "pointsPath": "points.tsv",
+  "pointsSha256": "0809e634ad1ee0afb4df1c2dabb52c839ac484a63e08b36923019782e45a395b",
+  "sourcesPath": "sources.tsv",
+  "sourcesSha256": "79ee99b681a26286e3a0332dfdbe2eaa304b40485c7c479fa94c3bfa41891d5d",
+  "license": "政府資料開放授權條款－第 1 版 (OGDL-Taiwan-1.0)",
+  "licenseUrl": "https://data.gov.tw/license"
+}
